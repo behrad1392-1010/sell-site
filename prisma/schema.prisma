@@ -1,0 +1,249 @@
+// پروژه: پلتفرم سفارش و فروش خدمات طراحی وب — اسکیمای دیتابیس
+// دیتابیس Local: SQLite (بدون نیاز به سرویس خارجی)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── کاربران ─────────────────────────
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         String    @default("CLIENT") // CLIENT | ADMIN
+  phone        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  orders         Order[]
+  sentMessages   OrderMessage[]   @relation("MessageSender")
+  statusChanges  OrderStatusHistory[]
+  reviews        Review[]
+  notifications  Notification[]
+  activities     ActivityLog[]
+
+  @@index([role])
+}
+
+// ───────────────────────── سفارش‌ها ─────────────────────────
+model Order {
+  id     String  @id @default(cuid())
+  code   String  @unique // کد پیگیری اختصاصی مشتری
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  // مرحله ۱ — مشخصات اولیه
+  fullName String
+  email    String
+  contact  String // راه ارتباطی دلخواه (تلگرام/ایمیل/...)
+  phone    String?
+
+  // مرحله ۲ — مشخصات پروژه
+  siteType String // فروشگاهی|شرکتی|شخصی|آموزشی|خبری|وبلاگ|اختصاصی|سایر
+
+  // مرحله ۳ — امکانات موردنیاز (JSON array در SQLite)
+  features       String  @default("[]")
+  customFeatures String?
+
+  // مرحله ۴ — ظاهر سایت
+  designStyle   String // رسمی|مینیمال|مدرن|لوکس|خلاقانه|رنگارنگ|تاریک|روشن|سایر
+  designNotes   String?
+  referenceLinks String?
+
+  // مرحله ۵ — بودجه و زمان
+  budget   String?
+  timeline String?
+  notes    String?
+
+  // وضعیت
+  status   String   @default("REGISTERED") // یکی از ORDER_STATUSES
+  archived Boolean  @default(false)
+  price    Int? // قیمت نهایی/پیشنهادی ثبت‌شده توسط مدیر (تومان)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  history OrderStatusHistory[]
+  messages OrderMessage[]
+
+  @@index([status])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model OrderStatusHistory {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    String
+  note      String?
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model OrderMessage {
+  id         String   @id @default(cuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  senderId   String?
+  sender     User?    @relation("MessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  senderRole String // CLIENT | ADMIN
+  body       String
+  readAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([orderId])
+  @@index([senderRole, readAt])
+}
+
+// ───────────────────────── محتوای سایت ─────────────────────────
+model Service {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  summary     String
+  description String
+  priceLabel  String? // متن نمایشی قیمت
+  priceBase   Int      @default(0) // قیمت پایه برای ماشین‌حساب (تومان)
+  icon        String? // نام آیکون lucide
+  image       String?
+  features    String   @default("[]") // JSON array
+  published   Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([published, sortOrder])
+}
+
+model Portfolio {
+  id      String  @id @default(cuid())
+  slug    String  @unique
+  title   String
+  type    String // نوع وب‌سایت
+  summary String
+  description String
+  features String @default("[]") // JSON array
+  techs    String @default("[]") // JSON array
+  image    String?
+  images   String @default("[]") // JSON array
+  liveUrl  String?
+  published Boolean @default(true)
+  featured Boolean @default(false)
+  sortOrder Int    @default(0)
+
+  // داستان پروژه
+  storyProblem String?
+  storyIdea    String?
+  storySolution String?
+  storyResult  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([published, sortOrder])
+}
+
+model Review {
+  id           String   @id @default(cuid())
+  name         String
+  rating       Int // ۱ تا ۵
+  text         String
+  projectTitle String?
+  userId       String?
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  status       String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  createdAt    DateTime @default(now())
+
+  @@index([status])
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([read])
+}
+
+model Faq {
+  id        String @id @default(cuid())
+  question  String
+  answer    String
+  sortOrder Int    @default(0)
+  published Boolean @default(true)
+
+  @@index([published, sortOrder])
+}
+
+// ───────────────────────── تنظیمات و سیستمی ─────────────────────────
+model SiteSettings {
+  id Int @id @default(1) // سطر تک‌ردیفی (singleton)
+
+  brandName      String @default("استودیو")
+  logoText       String @default("")
+  heroBadge      String @default("")
+  heroTitle      String @default("")
+  heroSubtitle   String @default("")
+  aboutText      String @default("")
+
+  contactEmail   String @default("")
+  contactPhone   String @default("")
+  address        String @default("")
+  instagram      String @default("")
+  telegram       String @default("")
+  whatsapp       String @default("")
+  workingHours   String @default("")
+
+  seoTitle      String @default("")
+  seoDescription String @default("")
+  footerNote    String @default("")
+
+  // ظرفیت سفارش‌ها (دستی توسط مدیر — بدون حدس خودکار)
+  capacityLabel String @default("") // مثلاً "۲ پروژه در ماه"
+  capacityNote  String @default("")
+
+  // فرمول قیمت‌گذاری ماشین‌حساب (JSON):
+  // { "base": { "فروشگاهی": 12000000, ... }, "features": { "پنل مدیریت": 1500000, ... },
+  //   "styleMultiplier": { "لوکس": 1.3, ... }, "timelineMultiplier": { "فوری": 1.4, ... } }
+  pricingFormula String @default("{}")
+
+  updatedAt DateTime @updatedAt
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName String   @default("")
+  action    String // مثلاً "ORDER_STATUS_CHANGED"
+  target    String? // شناسه/عنوان هدف
+  meta      String? // JSON
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
